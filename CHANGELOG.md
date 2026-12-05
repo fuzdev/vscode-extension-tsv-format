@@ -5,6 +5,14 @@ Each release freezes one [tsv](https://github.com/fuzdev/tsv) version into its
 fixes arrive only in a new extension release. Every entry names the tsv version
 it ships.
 
+## Unreleased
+
+- chore: bundle tsv 0.9.0 — formatting and parsing fixes and performance
+  improvements. Ignore-file handling is unchanged
+- fix: an engine trap inside the ignore matcher is reported as a trap again;
+  freeing the matcher after the trap threw its own error, which replaced the
+  trap and kept the recovery from reinstantiating the engine
+
 ## 0.1.4
 
 - chore: bundle tsv 0.8.1 — formatting and parsing fixes (more meaning-carrying

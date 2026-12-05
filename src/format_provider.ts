@@ -322,10 +322,29 @@ const path_exists = async (uri: vscode.Uri): Promise<boolean> =>
  */
 const with_warning_stack = <T>(IgnoreStack: IgnoreStackCtor, f: (stack: IgnoreStack) => T): T => {
 	const stack = new IgnoreStack();
+	let result: T;
 	try {
-		return f(stack);
-	} finally {
+		result = f(stack);
+	} catch (err) {
+		free_after_failure(stack);
+		throw err;
+	}
+	stack.free();
+	return result;
+};
+
+/**
+ * Free `stack` after a throw out of its use, keeping that throw the one reported. A trap
+ * mid-call leaves the stack borrowed, so its `free()` throws too ("attempted to take
+ * ownership of Rust value while it was borrowed"); from a `finally`, that plain `Error`
+ * would replace the `RuntimeError`, and the recovery would report a trap as a bare engine
+ * error.
+ */
+const free_after_failure = (stack: IgnoreStack): void => {
+	try {
 		stack.free();
+	} catch {
+		// the throw being rethrown is the one to report
 	}
 };
 
@@ -859,6 +878,7 @@ const with_ignore_stack = <T>(
 	f: (stack: IgnoreStack) => T
 ): T => {
 	const stack = new IgnoreStack();
+	let result: T;
 	try {
 		const dirs = ancestor_dirs(rel);
 		// `.gitignore` layers shallow→deep (repo only), then tsv layers shallow→deep;
@@ -884,10 +904,13 @@ const with_ignore_stack = <T>(
 			const prettierignore = layers.prettierignores.get(dir);
 			if (prettierignore !== undefined) stack.push_prettierignore(dir, prettierignore);
 		}
-		return f(stack);
-	} finally {
-		stack.free();
+		result = f(stack);
+	} catch (err) {
+		free_after_failure(stack);
+		throw err;
 	}
+	stack.free();
+	return result;
 };
 
 /**
