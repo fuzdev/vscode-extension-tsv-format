@@ -5,7 +5,7 @@ Each release freezes one [tsv](https://github.com/fuzdev/tsv) version into its
 fixes arrive only in a new extension release. Every entry names the tsv version
 it ships.
 
-## Unreleased
+## 0.1.5
 
 - chore: bundle tsv 0.10.0 — formatting and parsing fixes; output follows
   Prettier 3.10 and prettier-plugin-svelte 4.2. Ignore-file handling is
