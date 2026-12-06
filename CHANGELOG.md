@@ -7,8 +7,9 @@ it ships.
 
 ## Unreleased
 
-- chore: bundle tsv 0.9.0 — formatting and parsing fixes and performance
-  improvements. Ignore-file handling is unchanged
+- chore: bundle tsv 0.10.0 — formatting and parsing fixes; output follows
+  Prettier 3.10 and prettier-plugin-svelte 4.2. Ignore-file handling is
+  unchanged
 - fix: an engine trap inside the ignore matcher is reported as a trap again;
   freeing the matcher after the trap threw its own error, which replaced the
   trap and kept the recovery from reinstantiating the engine
