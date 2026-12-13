@@ -1192,11 +1192,19 @@ const report_engine_failure = (
  * (`cli.js`'s `failure_text`). */
 const failure_text = (error: FormatError): string => `${error.message}\n${error.frame}`;
 
-/** A parse error, or a source that parses but the formatter refuses to print — a lone CR
- * inside a Svelte in-tag `//` comment, which the format's line-ending fold would turn into
- * a line break that ends the comment early. */
-const failure_reason = (error: FormatError): FormatFailureReason =>
-	error.kind === 'parse' ? 'parse error' : 'refused';
+/** A parse error — a source past tsv's depth limits included, which both CLIs print as one —
+ * or a source that parses but the formatter refuses to print: a lone CR inside a Svelte
+ * in-tag `//` comment, which the format's line-ending fold would turn into a line break that
+ * ends the comment early. */
+const failure_reason = (error: FormatError): FormatFailureReason => {
+	switch (error.kind) {
+		case 'parse':
+		case 'too_deep':
+			return 'parse error';
+		case 'refused':
+			return 'refused';
+	}
+};
 
 const clear_format_failure = (document: vscode.TextDocument): void => {
 	if (last_failure_uri === document.uri.toString()) {

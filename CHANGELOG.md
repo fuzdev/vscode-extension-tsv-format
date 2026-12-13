@@ -5,6 +5,13 @@ Each release freezes one [tsv](https://github.com/fuzdev/tsv) version into its
 fixes arrive only in a new extension release. Every entry names the tsv version
 it ships.
 
+## Unreleased
+
+- chore: bundle tsv 0.11.0 — formatting and parsing fixes and performance
+  improvements. Some input that formatted under 0.10.0 is now a parse error: a
+  `//` comment in CSS, a stray token in a CSS rule block, and a few TypeScript
+  forms tsc rejects. Ignore-file handling is unchanged
+
 ## 0.1.5
 
 - chore: bundle tsv 0.10.0 — formatting and parsing fixes; output follows
