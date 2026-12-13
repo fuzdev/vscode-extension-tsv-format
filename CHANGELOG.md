@@ -5,7 +5,7 @@ Each release freezes one [tsv](https://github.com/fuzdev/tsv) version into its
 fixes arrive only in a new extension release. Every entry names the tsv version
 it ships.
 
-## Unreleased
+## 0.1.6
 
 - chore: bundle tsv 0.11.0 — formatting and parsing fixes and performance
   improvements. Some input that formatted under 0.10.0 is now a parse error: a
