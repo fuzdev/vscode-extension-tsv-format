@@ -5,9 +5,9 @@ Each release freezes one [tsv](https://github.com/fuzdev/tsv) version into its
 fixes arrive only in a new extension release. Every entry names the tsv version
 it ships.
 
-## Unreleased
+## 0.1.7
 
-- chore: bundle tsv 0.13.0 (through 0.12.0): formatting and parsing fixes. Output
+- chore: bundle tsv 0.13.0 (through 0.12.0) — formatting and parsing fixes. Output
   matches Prettier in more layouts, and Svelte text after inline elements formats
   stably in one pass. Some input that formatted under 0.11.0 is now a parse error,
   as in tsc or Svelte: a parenthesized pattern in a destructuring assignment, a
