@@ -52,11 +52,11 @@ export interface TsvEngine {
  */
 export interface IgnoreStack {
 	push_gitignore(anchor: string, content: string): void;
-	/** Push one directory's `.formatignore` as a tsv layer, applied after every
-	 * `.gitignore`. Pushed by its own kind, not as a nameless tsv layer, so a warning
+	/** Push one directory's `.formatignore` as an override layer, applied after every
+	 * `.gitignore`. Pushed by its own kind, not as a nameless override layer, so a warning
 	 * the stack phrases (`path_shadow_warning`) names the file the rule was written in. */
 	push_formatignore(anchor: string, content: string): void;
-	/** Push one directory's `.prettierignore` as a tsv layer — the file read, inside a
+	/** Push one directory's `.prettierignore` as an override layer — the file read, inside a
 	 * repo, where no sibling `.formatignore` shadows it. Matched exactly as a
 	 * `.formatignore` layer is; what differs is the file a warning names. */
 	push_prettierignore(anchor: string, content: string): void;
@@ -77,7 +77,7 @@ export interface IgnoreStack {
 	/**
 	 * The warning a walk raises on the way down to `rel`: `shadow_warning`'s text for
 	 * the first ancestor directory `is_path_pruned` stops at, when that directory was
-	 * pruned — by the build-output heuristic or by an ignore rule — under a tsv-layer
+	 * pruned — by the build-output heuristic or by an ignore rule — under an override-layer
 	 * `!` re-include, which git's parent-directory rule makes a silent no-op;
 	 * `undefined` otherwise (a safety net stays quiet, as it does on a walk). The
 	 * per-file companion to the CLI's per-directory `classify_dir` + `shadow_warning`.
@@ -398,22 +398,22 @@ type IgnorePresence = 'absent' | 'file' | 'symlink';
 type IgnorePresenceRule = (type: vscode.FileType) => IgnorePresence;
 
 /**
- * The tsv layer's presence rule (`is_ignore_file` on both CLIs): a regular file, reached
+ * The override layer's presence rule (`is_ignore_file` on both CLIs): a regular file, reached
  * through a symbolic link when the name is one, as prettier reads its own. A directory of
  * that name holds no rules — reading it would fail and warn about rules that were never
  * there — so it is absent, as is a link that resolves to no file.
  */
-const tsv_layer_presence: IgnorePresenceRule = (type) =>
+const override_layer_presence: IgnorePresenceRule = (type) =>
 	(type & vscode.FileType.File) !== 0 ? 'file' : 'absent';
 
 /**
  * git's presence rule for `.gitignore` (`GitignorePresence` on both CLIs): git does not
  * follow a symbolic link to one in a working tree and applies none of its rules, so a link
  * is `symlink` whatever it points at — warned, its rules dropped — and anything else is
- * graded as the tsv layer grades it.
+ * graded as the override layer grades it.
  */
 const gitignore_presence: IgnorePresenceRule = (type) =>
-	(type & vscode.FileType.SymbolicLink) !== 0 ? 'symlink' : tsv_layer_presence(type);
+	(type & vscode.FileType.SymbolicLink) !== 0 ? 'symlink' : override_layer_presence(type);
 
 /** An entry's read, given its presence: a present file's text (or why it could not be
  * applied), otherwise the presence itself. */
@@ -628,13 +628,13 @@ const run_ignore_reload = async (
 	// folder-root `.prettierignore`'s PRESENCE is still asked, for the hint
 	const [formatignore_reads, gitignore_reads, prettierignore_reads, root_prettierignore_present] =
 		await Promise.all([
-			collect(formatignore_file_name, tsv_layer_presence),
+			collect(formatignore_file_name, override_layer_presence),
 			in_repo ? collect(gitignore_file_name, gitignore_presence) : none,
-			in_repo ? collect(prettierignore_file_name, tsv_layer_presence) : none,
+			in_repo ? collect(prettierignore_file_name, override_layer_presence) : none,
 			in_repo
 				? false
 				: stat_type(vscode.Uri.joinPath(folder.uri, prettierignore_file_name)).then(
-						(type) => type !== undefined && tsv_layer_presence(type) === 'file'
+						(type) => type !== undefined && override_layer_presence(type) === 'file'
 					)
 		]);
 	// a newer reload started while this one was reading: its reads are the later
@@ -765,7 +765,7 @@ const ignore_hints = (
 	const hints = with_warning_stack(IgnoreStack, (stack) => {
 		const dir_hints = [...warnings];
 		if (layers.in_repo) {
-			// per directory: both files present means the tsv layer took the .formatignore
+			// per directory: both files present means the override layer took the .formatignore
 			for (const dir of prettierignore_present) {
 				const text = stack.prettierignore_shadowed_warning(
 					dir === '' ? folder.name : `${folder.name}/${dir}`,
@@ -868,7 +868,7 @@ const watch_folder_git = (folder: vscode.WorkspaceFolder): void => {
 
 /**
  * Runs `f` over a stack holding the layers that govern `rel`, a folder-relative file
- * path — its ancestor directories' `.gitignore` files (inside a repo) and tsv layers — and
+ * path — its ancestor directories' `.gitignore` files (inside a repo) and override layers — and
  * frees the stack however `f` returns. Synchronous: `layers` is the prebuilt cache.
  */
 const with_ignore_stack = <T>(
@@ -881,8 +881,8 @@ const with_ignore_stack = <T>(
 	let result: T;
 	try {
 		const dirs = ancestor_dirs(rel);
-		// `.gitignore` layers shallow→deep (repo only), then tsv layers shallow→deep;
-		// the matcher evaluates all gitignores before all tsv layers regardless of
+		// `.gitignore` layers shallow→deep (repo only), then override layers shallow→deep;
+		// the matcher evaluates all gitignores before all override layers regardless of
 		// push interleaving, so a tsv `!` re-includes over `.gitignore`
 		if (layers.in_repo) {
 			for (const dir of dirs) {
@@ -890,7 +890,7 @@ const with_ignore_stack = <T>(
 				if (content !== undefined) stack.push_gitignore(dir, content);
 			}
 		}
-		// each tsv layer by its own kind — `.formatignore`, or the `.prettierignore` the
+		// each override layer by its own kind — `.formatignore`, or the `.prettierignore` the
 		// reload stored only where no sibling `.formatignore` is present (the
 		// per-directory shadow is applied at load, on presence). The two match
 		// identically; the kind is what a warning the stack phrases names as the file a
@@ -930,7 +930,7 @@ const is_dir_walked = (
 };
 
 /**
- * Log the shadow warning for a save a directory prune skipped, when a tsv-layer `!`
+ * Log the shadow warning for a save a directory prune skipped, when an override-layer `!`
  * re-include written under that directory was trying to reach it — and doing nothing,
  * by git's parent-directory rule. The CLI raises this from its walk, at the pruned
  * directory; the extension has no walk, so the per-file `path_shadow_warning` answers
@@ -959,7 +959,7 @@ const report_shadow_hint = (
 /**
  * Whether the document is excluded by its workspace folder's ignore files
  * (hierarchical `.gitignore` inside a repo + the hierarchical `.formatignore` /
- * `.prettierignore` tsv layers) or by the CLI's traversal pruning
+ * `.prettierignore` override layers) or by the CLI's traversal pruning
  * (safety nets + build-output heuristic, via the shared `stack.is_path_pruned`).
  * An open document is graded as a walk from the folder would reach it, not as a named
  * CLI argument (which the ignore files alone bound): opening a file under

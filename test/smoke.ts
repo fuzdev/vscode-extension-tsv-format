@@ -642,9 +642,9 @@ const main = async (): Promise<void> => {
 		}
 	);
 
-	// 6c. the tsv layer is pushed by its own KIND, so the warning names the file the rule
+	// 6c. the override layer is pushed by its own KIND, so the warning names the file the rule
 	//     was written in: the same dead re-include in a repo's .prettierignore names that
-	//     file, not the .formatignore it would read as a nameless tsv layer
+	//     file, not the .formatignore it would read as a nameless override layer
 	await run_scenario(
 		'a dead re-include in a .prettierignore names that file',
 		{
@@ -800,7 +800,7 @@ const main = async (): Promise<void> => {
 	//      take the explicit folder-root read and the nested ones the listing, so both
 	//      paths are covered under both presence rules.
 	await run_scenario(
-		'symlinked .gitignore: warned and not applied; the tsv layer reads through links',
+		'symlinked .gitignore: warned and not applied; the override layer reads through links',
 		{
 			'.gitignore': symlink_to('g.ts\n'),
 			'.prettierignore': symlink_to('p.ts\n'),

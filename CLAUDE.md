@@ -20,7 +20,7 @@ It honors the same ignore files the CLI does, via the `IgnoreStack` export from
 `.git`. **Inside a repo** (a `<folder>/.git` exists): `.gitignore`
 **hierarchically** (one per directory, git-faithful) + `.formatignore`
 **hierarchically** + `.prettierignore` **hierarchically**, each shadowed by a
-*sibling* `.formatignore` in the same directory; tsv layers apply after
+*sibling* `.formatignore` in the same directory; override layers apply after
 `.gitignore`, so a `!` re-includes.
 **Outside a repo**: only `.formatignore` (hierarchically); `.gitignore` /
 `.prettierignore` are not read — exactly as the CLI does. It skips ignored files
@@ -49,7 +49,7 @@ walk, so nothing at or below a pruned directory is ever classified, and the matc
 change no verdict, no warning text and no suggested line.
 
 The **shadow** hint is the one raised on the save path instead. It names a real
-misconfiguration: a tsv-layer `!` re-include written under a directory a prune excludes
+misconfiguration: an override-layer `!` re-include written under a directory a prune excludes
 (`!dist/keep.ts` in a loose folder's `.formatignore`) does nothing, since git's
 parent-directory rule bars a re-include inside an excluded directory. The CLI raises it
 from its walk, at the pruned directory, pointing at the directory-level re-include that
@@ -145,7 +145,7 @@ meets it, and asked unconditionally so a prune under a dead `!` re-include is re
 either way. (`classify_dir` stays the CLI's per-directory primitive for a real top-down
 walk; the extension has none.)
 
-The per-document stack pushes each tsv layer by its own kind — `push_formatignore` or
+The per-document stack pushes each override layer by its own kind — `push_formatignore` or
 `push_prettierignore`, not one nameless `push_tsv`. The two match identically; the kind
 is what the shared matcher reads to name the file a rule was written in, so a shadow
 warning about a `.prettierignore`'s re-include says `.prettierignore`.
@@ -235,7 +235,7 @@ check has already freed its own before the formatter runs.
   skipped — the listing drops them, so they can't change the state) plus the
   per-folder `.git` watcher, both installed before the initial load so nothing
   written during it is missed. A reload reads every ignore file concurrently, each
-  stat-ed first and graded by its name's presence rule (`tsv_layer_presence` /
+  stat-ed first and graded by its name's presence rule (`override_layer_presence` /
   `gitignore_presence`: a directory of that name is absent, a symlinked `.gitignore`
   is warned — one stat per listed file on top of its read); for the folder-root
   backstop, which asks whether a file is there at all, any stat failure is absence, so an absent one
