@@ -771,7 +771,7 @@ const main = async (): Promise<void> => {
 			unreadable_hint('repo/.formatignore', permission_reason('.formatignore')),
 			unreadable_hint('repo/.gitignore', permission_reason('.gitignore')),
 			unreadable_hint('repo/b/.prettierignore', permission_reason('b/.prettierignore')),
-			unreadable_hint('repo/sub/.formatignore', 'invalid UTF-8'),
+			unreadable_hint('repo/sub/.formatignore', 'stream did not contain valid UTF-8'),
 			shadow_hint('repo'),
 			shadow_hint('repo/c'),
 			shadow_hint('repo/sub')

@@ -390,7 +390,7 @@ const read_ignore_file = async (uri: vscode.Uri): Promise<IgnoreRead> => {
 	try {
 		return { kind: 'content', content: ignore_text_decoder.decode(bytes) };
 	} catch {
-		return { kind: 'unreadable', reason: 'invalid UTF-8' };
+		return { kind: 'unreadable', reason: 'stream did not contain valid UTF-8' };
 	}
 };
 
