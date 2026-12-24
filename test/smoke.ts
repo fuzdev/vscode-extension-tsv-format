@@ -254,8 +254,10 @@ const run_dispatch_cases = async (): Promise<void> => {
 	// already-formatted -> no edits (a clean file is never marked dirty)
 	expect(
 		'dispatch: ts already formatted -> no edits',
-		edits(make_doc('app.ts', 'typescript', format_typescript(UNFORMATTED_TS))).length === 0
+		edits(make_doc('app.ts', 'typescript', format_typescript(UNFORMATTED_TS).code)).length === 0
 	);
+	// a failed format returns no edits too, and shows the status item
+	expect('dispatch: ts already formatted -> no status', !status.visible);
 	// css dispatches too
 	expect(
 		'dispatch: css unformatted -> edits',
