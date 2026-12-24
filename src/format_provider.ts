@@ -9,7 +9,8 @@ import type { FormatError, FormatResult } from '@fuzdev/tsv-format-wasm';
  * Each formatter RETURNS what it concludes about the source — `{ok: true, code}`, or
  * `{ok: false, error}` for a source that does not parse (or, from `format_svelte`, one it
  * refuses to print) — and throws only for what no result can report: the engine failing
- * (a trap, a `RangeError`) or a source over the 4 GiB cap.
+ * (a trap, a `RangeError`), a source over the 4 GiB cap (a plain `Error`), or one holding a
+ * lone surrogate (a `TypeError`). The last two leave the instance whole.
  *
  * `format_typescript` takes the parse goal a path's extension settles
  * (`source_type_for_document`); the other two reject the key — Svelte's `<script>` is
@@ -21,12 +22,14 @@ export interface TsvEngine {
 	format_svelte: (source: string) => FormatResult;
 	/**
 	 * Discard a poisoned WASM instance and initialize a fresh one from the
-	 * already-compiled module (never a recompile). A stack overflow — input nested past
-	 * the module's ~1 MiB shadow stack, which generated and minified code can reach —
-	 * traps and leaves `__stack_pointer` where the deep call left it, so every later
-	 * call throws `memory access out of bounds`: without this, one such document breaks
-	 * format-on-save for the rest of the window. `tsv format` recovers the same way,
-	 * between files (`cli.js` `recover_engine_suffix`).
+	 * already-compiled module (never a recompile). tsv's depth limits keep every accepted
+	 * input inside a default thread's stacks, but a smaller host stack can still overflow,
+	 * as a trap or as V8's `RangeError`. Either leaves `__stack_pointer` where the deep call
+	 * left it, so later calls come to throw `memory access out of bounds`: without this, one
+	 * such document breaks format-on-save for the rest of the window. `tsv format` recovers
+	 * the same way, between files (`cli.js` `recover_engine_suffix`).
+	 *
+	 * Every `IgnoreStack` the old instance backed is invalid after this.
 	 */
 	reinstantiate: () => void;
 }
@@ -69,7 +72,7 @@ export interface IgnoreStack {
 	 * the matcher. The shared per-file companion to the CLI's per-directory
 	 * `classify_dir` (`tsv_discover::is_path_pruned`): it walks `rel`'s ancestor
 	 * directories itself and reconstructs each level's heuristic state from the
-	 * stack's own pushed `.gitignore` anchors, so the extension no longer rebuilds
+	 * stack's own pushed `.gitignore` anchors, so the extension never rebuilds
 	 * that walk (or the heuristic state machine) in TypeScript. Pair with
 	 * `is_ignored(rel, false)` for the file-level match.
 	 */
@@ -441,8 +444,8 @@ const read_listed_ignore_file = async (
 /**
  * The CLI's stderr line for a present-but-unreadable ignore file, restated by hand
  * (the two `tsv` bins template it themselves rather than taking it from the shared
- * matcher — `crates/tsv_wasm/npm/cli.js` `read_ignore_file`), so the editor's
- * Output line reads the same as the CLI's.
+ * matcher — `crates/tsv_wasm/npm/cli.js` `read_ignore_file`). The reason is this host's
+ * own wording, and the path is not quoted as the CLI quotes an unusual one.
  */
 const unreadable_warning = (display_path: string, reason: string): string =>
 	`could not read ${display_path} (${reason}); its ignore rules are not applied`;
@@ -460,8 +463,11 @@ const unreadable_warning = (display_path: string, reason: string): string =>
  * `findFiles` hands ripgrep as `--follow`. Turned off, the listing holds no symlinked
  * file of any name: a symlinked `.gitignore` loses only its warning (its rules are
  * dropped either way), but a nested symlinked `.formatignore` / `.prettierignore`, which
- * the CLI reads through the link, goes unapplied and shadows no sibling. The folder-root
- * files are stat-ed directly (`collect_ignore_files`), so they are unaffected.
+ * the CLI reads through the link, goes unapplied, and a missing `.formatignore` shadows no
+ * sibling `.prettierignore`, which is then read in its place. A known gap: `findFiles`
+ * takes no per-call link option at the `engines.vscode` floor. The folder-root files are
+ * stat-ed directly (`collect_ignore_files`), so they are unaffected. With the setting on,
+ * the listing also descends symlinked directories, which the CLI's walk does not follow.
  * Never rejects: a `findFiles` failure is logged and yields empty listings, so the
  * caller still degrades to the folder-root files plus structural pruning instead of
  * aborting activation.
@@ -745,8 +751,9 @@ const same_layers = (a: FolderLayers, b: FolderLayers): boolean =>
  * Only the CLI's own: `tsv format <folder>` reads the ignore files of a directory only
  * when it descends into one, so a hint about a directory its walk prunes — by a rule, or
  * by the build-output heuristic — is dropped (`is_dir_walked`). The listing reads those
- * files all the same, harmlessly, since a layer under a pruned directory changes no
- * verdict.
+ * files all the same, harmlessly: a prune ends the ancestor walk, so nothing under a
+ * pruned directory is classified, and a layer anchored at or below that directory changes
+ * neither a verdict nor a shadow warning's text (`IgnoreStack::negation_under` skips it).
  *
  * Computed off the save path (a folder reload only) and logged by the caller to
  * the Output channel, which is not revealed — a hint is information, not a
@@ -936,11 +943,13 @@ const is_dir_walked = (
  * directory; the extension has no walk, so the per-file `path_shadow_warning` answers
  * it here, phrased by the shared matcher and never templated. `loose_root` is the
  * folder's display path, as every other line the channel carries names its files
- * (`ignore_hints`), so the whole log reads one way in a multi-root workspace.
+ * (`ignore_hints`), so the whole log reads one way in a multi-root workspace. It is passed
+ * in both regimes: left `undefined`, the text names a root-level rule's file "the
+ * repo-root `.formatignore`" even where there is no repo.
  *
  * Deduped per snapshot: the text names the pruned directory, so one misconfigured
- * directory is one line however many of its files are saved, and a folder reload — which
- * may have read the file that resolves it — starts the set over.
+ * directory is one line however many of its files are saved. A folder reload whose layers
+ * changed starts the set over, and one that read the same bytes keeps it (`same_layers`).
  *
  * @mutates state.shadow_logged
  */
@@ -1115,19 +1124,20 @@ let engine_recovery_logged = false;
 
 /**
  * Whether a throw out of the formatter is the engine failing: a WASM trap
- * (`WebAssembly.RuntimeError` — input nested past the module's own stack) or V8's
+ * (`WebAssembly.RuntimeError` — the module's own stack overflowing, or a panic) or V8's
  * `RangeError` (its native stack ran out first). A parse error or a refusal is a
- * returned result, never a throw, and the size cap a plain `Error` — neither class. The
- * same split `cli.js` reads to recover between files.
+ * returned result, never a throw; the size cap is a plain `Error` and a lone surrogate a
+ * `TypeError` — neither class. The same split `cli.js` reads to recover between files.
  */
 const is_engine_failure = (err: unknown): boolean =>
 	err instanceof WebAssembly.RuntimeError || err instanceof RangeError;
 
 /**
  * Recover the engine after a trap, returning the suffix the reported message carries.
- * A trap poisons the whole instance, so without this every later save in the window
- * reports a bogus `memory access out of bounds` — a formatter that stays broken until
- * the user reloads. Mirrors `cli.js`'s `recover_engine_suffix`, whose wording this
+ * A trap from a stack overflow poisons the whole instance, so without this every later
+ * save in the window reports a bogus `memory access out of bounds` — a formatter that
+ * stays broken until the user reloads. An instance survives a panic's trap, and replacing
+ * it is harmless. Mirrors `cli.js`'s `recover_engine_suffix`, whose wording this
  * restates: the engine hook is the package's, the line is the extension's own (the CLI
  * writes its to stderr, per file, with no channel to log to).
  */
@@ -1256,10 +1266,10 @@ const format_document = (document: vscode.TextDocument, engine: TsvEngine): vsco
 	try {
 		result = format(source);
 	} catch (err) {
-		// a parse error is a returned result, so a throw here is never the document being
-		// rejected: a trap or a `RangeError` is the engine failing and poisons the instance,
-		// so it recovers before the next save, as the CLI recovers before the next file;
-		// what else throws (the size cap) leaves the instance whole
+		// a parse error is a returned result, so a throw here is never one: a trap or a
+		// `RangeError` is the engine failing and can poison the instance, so it recovers before
+		// the next save, as the CLI recovers before the next file; what else throws (the size
+		// cap, a lone surrogate) leaves the instance whole
 		if (is_engine_failure(err)) report_engine_failure(document, engine, err);
 		else report_format_failure(document, to_error_message(err), 'error');
 		return [];

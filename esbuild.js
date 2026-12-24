@@ -2,9 +2,10 @@
 //   - dist/node/extension.js  (platform=node)    -> WASM inits sync at import
 //   - dist/web/extension.js   (platform=browser) -> `await init(bytes)` at activation
 // VSCode loads extension entry points as CommonJS (the web Worker host still
-// can't load ESM), so `import.meta.url` is dead in both bundles. We therefore
-// don't rely on it for WASM: the `.wasm` is copied next to each bundle and loaded
-// by file path (Node) or `context.extensionUri` (web). See README.
+// can't load ESM), so `import.meta.url` is dead in both bundles. The `.wasm`
+// is copied next to each bundle: the Node build shims `import.meta.url` so that the
+// package's own read finds it, and the web entry reads it through
+// `context.extensionUri`.
 const esbuild = require('esbuild');
 const fs = require('node:fs');
 const path = require('node:path');

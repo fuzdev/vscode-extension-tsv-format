@@ -266,7 +266,7 @@ const run_dispatch_cases = async (): Promise<void> => {
 		'dispatch: json unsupported -> no edits',
 		edits(make_doc('data.json', 'json', UNFORMATTED_TS)).length === 0
 	);
-	// `.svelte` extension fallback when the languageId isn't `svelte` (Svelte ext absent),
+	// `.svelte` extension fallback when the languageId isn't `svelte`,
 	// read as the CLI reads an extension: case-insensitively, and never off a bare dotfile
 	expect(
 		'dispatch: .svelte fallback -> edits',
@@ -1011,8 +1011,8 @@ const main = async (): Promise<void> => {
 		[['dist/out.ts', 'typescript', true]],
 		false,
 		async (world) => {
-			// an ignore file under node_modules can't change the state (findFiles never
-			// looks there), so its event must not cost a reload: plant a change the
+			// an ignore file under node_modules can't change the state (the listing
+			// drops it), so its event must not cost a reload: plant a change the
 			// reload WOULD pick up, fire the node_modules event, and expect nothing
 			world.files.set(`${FOLDER}/.formatignore`, 'planted.ts\n');
 			world.files.set(`${FOLDER}/planted.ts`, UNFORMATTED_TS);
