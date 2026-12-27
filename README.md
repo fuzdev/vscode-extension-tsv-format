@@ -66,6 +66,8 @@ support - for now tsv formats whole files only.
   sits beside it) is skipped on save *and* on Format Document —
   matching what `tsv format` would skip on the command line (including its
   build-output skips like `dist/` and `build/` where no `.gitignore` is in scope).
+  Ignore files above the folder you opened aren't read, so a subdirectory of a repo
+  opened on its own counts as outside a repo.
 - **Parse errors** never interrupt you: the file is left unchanged, a small
   `⚠ tsv` item appears in the status bar, and the details go to the **tsv**
   Output channel (click the status item, or run **tsv format: Show Output**).

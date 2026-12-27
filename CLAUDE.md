@@ -4,14 +4,13 @@
 > backed by tsv (`@fuzdev/tsv-format-wasm`). Scoped deliberately to **just
 > formatting** — one canonical, non-configurable style.
 
-**Status**: published to the VSCode Marketplace and Open VSX. Marketplace id is
-`fuzdev.tsv-format` (the manifest `name` must be hyphenated — VSCode forbids `_` in
-extension names; the `displayName` is free text).
+**Status**: published to the VSCode Marketplace and Open VSX as `fuzdev.tsv-format` (the
+manifest `name` must be hyphenated: VSCode forbids `_` in extension names).
 
 Registers a single synchronous `DocumentFormattingEditProvider` and relies on VSCode's
-built-in `editor.formatOnSave`; the extension never listens for save events itself. tsv
-is non-configurable, so the extension exposes no settings. Targets both the Node host
-(desktop / VSCode Server / remote) and the web host (vscode.dev / github.dev).
+built-in `editor.formatOnSave`; the extension never listens for save events itself, and
+exposes no settings. Targets both the Node host (desktop / VSCode Server / remote) and the
+web host (vscode.dev / github.dev).
 
 Conventions and standing rules: the
 [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack).
@@ -58,28 +57,17 @@ and the comment on each symbol named here says how it works:
 - **The provider stays synchronous**: no disk read and no `await` between VSCode's
   request and the edits, so they apply to the document version they were computed from.
   What it needs is cached off the save path.
-- **A document that fails to format is left untouched**: no edits, and a report to the
-  status item and the Output channel. An unchanged result also returns no edits, so a
-  clean file is never marked dirty.
 - **Never register or dispatch a language tsv can't format**: json/jsonc, html, jsx/tsx
   (`javascriptreact`/`typescriptreact`), scss/less/postcss.
-- **The parse goal follows the path, not the languageId.** `.mjs` and `.mts` parse as
-  modules with no script retry. Only `format_typescript` takes the goal: the other two
-  formatters throw on a set `sourceType`.
-- **A rejected document is a returned result, not a throw**: `{ok: false, error}`, whose
-  `kind` is `parse`, `too_deep` (past tsv's depth limits, reported as a parse error) or
-  `refused`. Only what no result can report throws: the engine failing, or a source over
-  the 4 GiB cap or holding a lone surrogate. The last two leave the instance whole, so
-  they are reported without a recovery.
-- **A trap does not outlive the document that caused it.** V8's `RangeError` strands the
-  shadow stack pointer, and a WASM trap (`WebAssembly.RuntimeError`) from a stack
-  overflow poisons the whole instance, so on either class, a panic's trap included, the
-  extension calls the package's `reinstantiate()` before the next save, exactly as
-  `tsv format` does between files. Unlike `cli.js` the *attempt* is never latched: a run
-  ends, an editor session outlives whatever made one fail.
-- The **skip check** is graded by where it threw instead of by the error's class: the
-  matcher is handed cached text and a relative path, so it has no document to reject and
-  any throw out of it is the engine's.
+- **The parse goal follows the path, not the languageId**, and only `format_typescript`
+  takes one: the other two formatters throw on a set `sourceType`.
+- **A rejected document is a returned result, not a throw.** What throws is the engine
+  failing, a source over the 4 GiB cap, or one holding a lone surrogate. The last two
+  leave the instance whole, so they are reported without a recovery. Any throw out of the
+  skip check is the engine's, whatever its class.
+- **After a trap or a `RangeError` the engine is recovered before the next save**
+  (`reinstantiate()`), as `tsv format` does between files. Unlike `cli.js` the *attempt*
+  is never latched: a run ends, an editor session outlives whatever made one fail.
 - **Never keep an `IgnoreStack` across calls**: `reinstantiate()` invalidates every one
   the old instance backed. The provider builds and frees one per call, and the skip
   check has already freed its own before the formatter runs.
@@ -94,141 +82,114 @@ the dispatch cases in `test/smoke.ts`. A new `format_*` export also goes in `Tsv
 
 ## Ignore files
 
-It honors the same ignore files the CLI does, via the `IgnoreStack` export from
-`@fuzdev/tsv-format-wasm` — the same matcher, in the CLI's two regimes keyed on `.git`.
-**Inside a repo** (a `<folder>/.git` exists): `.gitignore` **hierarchically** (one per
-directory, git-faithful) + `.formatignore` **hierarchically** + `.prettierignore`
-**hierarchically**, each shadowed by a *sibling* `.formatignore` in the same directory;
-override layers apply after `.gitignore`, so a `!` re-includes. **Outside a repo**: only
-`.formatignore` (hierarchically); `.gitignore` / `.prettierignore` are not read —
-exactly as the CLI does. It skips ignored files on save **and** on explicit "Format
-Document": the provider can't tell the two apart, and a save-hook would break the sync
-design, so both skip — matching prettier-vscode. The ignore files are the one config
-input; they govern *which* files format, never *how*.
+The extension skips what `tsv format <folder>` skips, but for the [limits](#limits),
+through the CLI's own matcher (`IgnoreStack`), in the CLI's two regimes:
 
-- To match "skip exactly what `tsv format` skips," the extension defers the **whole**
-  directory-prune decision — both the per-file ancestor *walk* and the prune *verdict* —
-  to the shared `IgnoreStack.is_path_pruned(rel)` (the tsv workspace's `tsv_discover`
-  crate). Never rebuild any of it in TypeScript. It applies the safety nets
-  (`.git`/`node_modules`/`.sl`/`.hg`/`.svn`/`.jj`), the build-output heuristic
-  (`dist`/`build`/`target` + hidden dirs with its `!`-re-include override), and the
-  matcher. A `.gitignore` above a directory turns the heuristic off for it.
+- **Inside a repo** (a `<folder>/.git` exists): `.gitignore`, `.formatignore` and
+  `.prettierignore`, each hierarchical, with a `.prettierignore` shadowed by a
+  `.formatignore` in the same directory. The last two are override layers, applied after
+  `.gitignore`, so a `!` in one re-includes.
+- **Outside a repo**, the loose regime: only `.formatignore`, hierarchical.
+
+They are the one config input, and govern *which* files format, never *how*. The rules:
+
+- **Never rebuild a skip decision in TypeScript.** The walk up a file's ancestors and the
+  verdict on each are `IgnoreStack.is_path_pruned`'s (safety nets like `node_modules`; the
+  build-output heuristic, which skips `dist`, `build`, `target` and hidden directories
+  where no `.gitignore` is in scope, unless an override layer's `!` re-includes one; the
+  matcher).
+- **A save and an explicit "Format Document" both skip an ignored file**: the provider
+  can't tell the two apart, and a save hook would break the sync design.
+  prettier-vscode does the same.
 - **A warning about an ignore file's rules is the CLI's own line**, phrased by the
   shared matcher, never templated here. The one exception is `unreadable_warning`,
   restated by hand since the two `tsv` bins template it themselves.
-- They go to the **Output channel**, which is not revealed for them (a hint is
-  information, not a failure, and must not steal focus from the parse-error indicator).
-  The hint set is computed on a folder reload, never on the save path, covers only the
-  directories `tsv format <folder>` descends into (an unreadable or symlinked file, or a
-  shadow, in a pruned one is not logged), and is logged only when it changes. A shadow
-  warning (an override-layer `!` re-include under a pruned directory, which does nothing)
-  is logged once until the ignore files change; a safety-net prune stays quiet, as it
-  does on a walk.
-- Precedence is by **presence**, not readability: an unreadable `.formatignore` still
-  shadows its sibling `.prettierignore`, an unreadable `.gitignore` still leaves the
-  build-output heuristic on for its subtree (no anchor is pushed), and a shadowed
-  `.prettierignore` is never read at all, so its only line is
-  `prettierignore_shadowed_warning`, from `ignore_hints`. A present ignore file is a
-  regular file, reached through a link when the name is one, so a **directory** of that
-  name is absent. Unreadable is a read error, or invalid UTF-8 (reading is strict UTF-8,
-  as on both CLIs, never a lenient decode into patterns nobody wrote): the file's rules
-  are dropped, with a warning.
-- A symlinked `.gitignore` is not applied, as in git: it is dropped like an unreadable one
-  (no anchor, so the build-output heuristic stays on for its subtree) and warned about.
-  The other two are read through links.
+- **Those lines never reveal the Output channel**, so they don't steal focus from the
+  parse-error indicator. A line about an ignore file in a directory the CLI's walk prunes
+  isn't logged, and none is logged again while the ignore files and the regime stay the
+  same.
+- **Precedence is by presence, not readability**: an unreadable `.formatignore` still
+  shadows its sibling `.prettierignore`. A file that can't be read or isn't valid UTF-8
+  has its rules dropped with a warning, and so does a symlinked `.gitignore`, which git
+  doesn't follow. A `.gitignore` dropped either way leaves the build-output heuristic on
+  for its subtree.
 
-The VS Code API behaviors the loading code is built around:
+The VS Code API behaviors the loading code is built around, each explained on the function
+that meets it:
 
-- **`findFiles` takes `null` as its exclude on purpose**: it applies the user's
-  `files.exclude` on top of any exclude glob and disregards it only for `null`, and a
-  `**/dist` there would hide an ignore file the CLI reads.
-- **A `findFiles` rejection** (likeliest on the web host's virtual FS) is caught and
-  logged, degrading to the folder-root ignore files plus the always-on
-  safety-net/heuristic pruning — never aborting activation or formatting everything. The
-  folder-root files are read directly so that they survive it.
+- **`findFiles` takes `null` as its exclude on purpose**, or the user's `files.exclude`
+  would hide ignore files the CLI reads. When it rejects, loading falls back to the
+  folder-root files and never aborts activation (`scan_ignore_files`).
 - **A virtual-FS provider may report a missing file with a bare error**, so whether a
-  folder-root file exists is asked with `stat`, where any failure is absence.
+  folder-root file exists is asked with `stat`, where any failure is absence
+  (`collect_ignore_files`).
 - **`getWorkspaceFolder` answers the innermost folder**, and the eval root is the
   outermost: go through `root_folder_for`.
-- **Watchers fire during a load and in bursts.** They are installed before the initial
-  load so nothing written during it is missed, the latest-*started* reload wins, and
-  activation awaits the folder's *latest* reload before it registers the provider. The
-  `.git` watcher is per folder and non-recursive, never `**/.git`.
+- **Watchers fire during a load and in bursts**: they are installed before the initial
+  load, the latest-*started* reload wins, and activation awaits each folder's *latest*
+  reload before it registers the provider (`activate_ignore`, `ignore_folder_settled`).
+  The `.git` watcher is per folder and non-recursive, never `**/.git` (`watch_folder_git`).
 
 ### Limits
 
 Each is known and left as it is.
 
-- **Ignore files above the opened folder are not read.** The **workspace folder is
-  treated as the eval root** (the common case where it is the repo root). The CLI walks
-  up to the `.git` repo root; the extension does not — ignore files in ancestors *above*
-  an opened subdirectory are out of scope (and unwatchable from within the folder). A
-  subdir-opened repo therefore falls back to the loose regime (`.formatignore` +
-  heuristic, no `.gitignore`): `dist`, `build`, `target` and hidden directories stay
-  skipped even where that `.gitignore` turns the CLI's heuristic off, and a file that
-  only the repo's `.gitignore`, a `.prettierignore`, or a `.formatignore` above the folder
-  covers is formatted.
+- **Ignore files above the opened folder are not read.** The workspace folder is the eval
+  root, while the CLI walks up to the repo's. Files above the folder are out of scope, and
+  can't be watched from within it. A subdirectory of a repo opened on its own therefore
+  falls back to the loose regime: `dist`, `build`, `target` and hidden directories stay
+  skipped even where the repo's `.gitignore` turns the CLI's heuristic off, and a file
+  that only the repo's `.gitignore`, a `.prettierignore`, or a `.formatignore` above the
+  folder covers is formatted.
 - **A folder opened beside its ancestor has no state of its own.** In a multi-root
-  workspace the eval root is the **outermost** open folder containing the document: a
-  package folder opened beside its repo root is covered by the root, whose ignore files
-  reach it hierarchically as they do for the CLI run from there.
-- **An open document is not a named path.** The CLI bounds a path an argument *names* by
-  the ignore files alone — the safety nets and the build-output heuristic prune only
-  what a walk discovers, so `tsv format node_modules/pkg/a.ts` formats — while the
-  extension keeps the walk model: a save grades a document by the prunes a
-  `tsv format <folder>` walk applies on the way down to it (by path, so a document under
-  a symlinked directory, which that walk does not follow, still formats). Opening a file
-  is not a statement of intent to format it (go-to-definition lands in `node_modules`, a
-  stack trace in `dist`), and a save that rewrote a vendored or generated file wholesale
-  would be a surprise; prettier-vscode skips `node_modules` for the same reason. The
-  skip stays silent, as it is for an ignore-file match, so the CLI's excluded-argument
-  warning has no counterpart here.
+  workspace the eval root is the **outermost** open folder containing the document, whose
+  ignore files reach it hierarchically as they do for the CLI run from there.
+- **An open document is not a named path.** `tsv format node_modules/pkg/a.ts` formats,
+  since the CLI bounds a path an argument names by the ignore files alone. A save is
+  graded as a walk from the folder reaches the document, by path, so one under a symlinked
+  directory, which that walk doesn't follow, still formats. Opening a file isn't intent to
+  format it (go-to-definition lands in `node_modules`, a stack trace in `dist`), and a
+  save that rewrote a vendored or generated file wholesale would be a surprise;
+  prettier-vscode skips `node_modules` for the same reason. The skip is silent, with no
+  counterpart to the CLI's excluded-argument warning.
 - **With the user's `search.followSymlinks` off, nested symlinked ignore files are
   missed**: `findFiles` takes no per-call link option at the `engines.vscode` floor
   (`scan_ignore_files` says what each file loses). With the setting on (the default), the
   listing also descends symlinked directories, which the CLI's walk does not follow.
 - **A folder added later is loaded without awaiting** (the event handler can't hold VS
-  Code), so a save in it before that load finishes skips the ignore check, and an ignored
-  file may be formatted that one time — left open deliberately, since a silently skipped
-  format would be the worse outcome.
+  Code), so an ignored file saved before that load finishes may be formatted that one
+  time. A silently skipped format would be the worse outcome.
 
 ## Manifest shape
 
-Beyond `main`/`browser`/`activationEvents`, the manifest carries:
+The entries in `package.json` whose reasons it can't carry:
 
-- `contributes.languages` — declares the `.svelte` → `svelte` association, so a
-  `.svelte` file gets the `svelte` languageId (and fires `onLanguage:svelte`)
-  **without** the Svelte extension. VSCode core ships no `.svelte` association — only
-  the Svelte extension does — so without this, `onLanguage:svelte` would never fire for
-  a lone `.svelte` file and the provider would never activate. Language contributions
-  merge by id, so this coexists with the Svelte extension (adds nothing when it's
-  present).
-- `capabilities.untrustedWorkspaces.supported: true` — format-on-save must keep working
-  in a Restricted-Mode (untrusted) workspace, the default for a freshly opened/cloned
-  folder. Safe to declare: tsv is non-configurable, runs no project-supplied code, and
-  reads ignore files as data only.
-- `capabilities.virtualWorkspaces: true` — explicit support for the web host's virtual
-  workspaces (vscode.dev / github.dev), matching the `browser` entry.
+- `contributes.languages` declares the `.svelte` → `svelte` association. VSCode core ships
+  none, only the Svelte extension does, so without it `onLanguage:svelte` would never fire
+  for a lone `.svelte` file and the provider would never activate. Language contributions
+  merge by id, so it coexists with the Svelte extension.
+- `capabilities.untrustedWorkspaces.supported: true`, because a freshly cloned folder
+  opens in Restricted Mode by default and format-on-save must work there. Safe to declare:
+  tsv is non-configurable, runs no project-supplied code, and reads ignore files as data
+  only.
+- `capabilities.virtualWorkspaces: true`, for the web host's virtual workspaces
+  (vscode.dev / github.dev), matching the `browser` entry.
 
 ## Build & publish
 
 - Both bundles are **CommonJS**, and must stay so: the web Worker extension host still
-  can't load ESM. So `import.meta.url` is dead in both: the web entry reads the `.wasm`
-  itself, and the Node build shims the value (`esbuild.js`).
+  can't load ESM. `esbuild.js` says how each finds its `.wasm` without `import.meta.url`.
 - `@fuzdev/tsv-format-wasm` is the single runtime dependency. Its `engines.node`
   (`>=22`) applies to a `npm install` here, not to the extension host: the package is
   bundled, and its glue uses nothing past the Node 20 the `engines.vscode` floor ships.
-- The `engines.vscode` floor (`^1.90.0`) and `@types/vscode` track the **minimum**
-  supported host, not latest; raise both together only when a newer host API is actually
-  needed.
+- The `engines.vscode` floor and `@types/vscode` track the **minimum** supported host, not
+  latest; raise both together only when a newer host API is actually needed.
 
 ### Publishing & updating
 
-The runtime dependency is **vendored into the bundle**: esbuild inlines
-`@fuzdev/tsv-format-wasm` and copies its `.wasm` into `dist/{node,web}/`, and
-`.vscodeignore` excludes `node_modules/**`. So the `.vsix` ships whatever WASM is in
-`node_modules` *at build time* — the published extension does not resolve the dependency
-at install time. Two consequences:
+The runtime dependency is **vendored into the bundle**, so the `.vsix` ships whatever WASM
+is in `node_modules` *at build time*, and nothing is resolved at install time. Two
+consequences:
 
 - **The bundled WASM must have published provenance.** A tree with a locally-built WASM
   linked into `node_modules` builds fine but can carry exports the reported version
@@ -237,12 +198,11 @@ at install time. Two consequences:
   range from the registry. The go/no-go check is "`npm ci` succeeds against the
   registry."
 - **Updating the formatter = rebuild, not a user dependency bump.** To pick up a new tsv
-  release, bump the `@fuzdev/tsv-format-wasm` range, `npm install`, `npm run check`,
-  then re-`package`/publish. There is no runtime auto-update of the formatter — its
-  version is frozen into each `.vsix`. A minor needs the range bump to resolve at all (a
-  0.x caret won't cross it); a patch resolves under the existing caret, but bump the
-  floor anyway (`^0.4.0` → `^0.4.1`) so a later resolve can't land back on the pre-fix
-  WASM.
+  release, bump the `@fuzdev/tsv-format-wasm` range, `npm install`, `npm run check`.
+  Users get it with the next publish ([the flow](#publish-flow)). A minor needs the range
+  bump to resolve at all (a 0.x caret won't cross it); a patch resolves under the existing
+  caret, but bump the floor anyway (`^0.4.0` → `^0.4.1`) so a later resolve can't land
+  back on the pre-fix WASM.
 
 A tsv release can also move what this repo restates by hand, and no test compares the
 two. Check these against tsv when bumping it, the first against
@@ -261,14 +221,14 @@ two. Check these against tsv when bumping it, the first against
 
 **What ships** is only `package.json`, `icon.png`, `dist/{node,web}/`, and `readme.md`,
 `changelog.md` and `LICENSE.txt`, as `vsce` renames those three. Each `dist/` target
-carries, beside its bundle, the `.wasm` and the package's own `NOTICE` (`esbuild.js`
-copies both): the WASM compiles in the WHATWG named character references, BSD-3-Clause,
-so the notice must travel with every copy of the binary — hence the manifest license
-`0BSD AND BSD-3-Clause`, copied rather than committed so it always matches the tsv
-version the `.vsix` freezes in. `.vscodeignore` is a denylist — a new top-level file
-ships unless it's listed there, so check `vsce package`'s printed file tree after adding
-one. It keeps out `AGENTS.md` (a symlink to this file, so excluding `CLAUDE.md` alone
-doesn't cover it), `.claude/**` and `*.local*`.
+carries, beside its bundle, the `.wasm` and the package's own `NOTICE`: the WASM compiles
+in the WHATWG named character references, BSD-3-Clause, so the notice must travel with
+every copy of the binary, and the manifest license is `0BSD AND BSD-3-Clause`.
+`esbuild.js` copies the notice, and it isn't committed, so it always matches the bundled
+tsv version. `.vscodeignore` is a denylist — a new top-level file ships unless it's listed
+there, so check `vsce package`'s printed file tree after adding one. It keeps out
+`AGENTS.md` (a symlink to this file, so excluding `CLAUDE.md` alone doesn't cover it),
+`.claude/**` and `*.local*`.
 
 ### Publish flow
 
