@@ -184,6 +184,8 @@ The entries in `package.json` whose reasons it can't carry:
   bundled, and its glue uses nothing past the Node 20 the `engines.vscode` floor ships.
 - The `engines.vscode` floor and `@types/vscode` track the **minimum** supported host, not
   latest; raise both together only when a newer host API is actually needed.
+- `"private": true` keeps the package off npm, where its unscoped name isn't ours. `vsce`
+  doesn't read the field, so packaging and publishing the extension are unaffected.
 
 ### Publishing & updating
 
